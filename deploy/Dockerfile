@@ -24,7 +24,8 @@ COPY --from=runtime-deps /app/backend/node_modules ./node_modules
 COPY --from=runtime-deps /app/backend/package.json ./
 COPY --from=build /app/backend/dist ./dist
 COPY --from=build /app/backend/src/mail/mail-templates ./src/mail/mail-templates
-RUN mkdir -p ./files && chown node:node ./files
+RUN chmod 644 package.json && chmod -R a+rX ./dist ./src/mail/mail-templates \
+  && mkdir -p ./files && chown node:node ./files
 USER node
 ENV NODE_ENV=production
 EXPOSE 3001
