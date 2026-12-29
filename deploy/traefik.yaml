@@ -1,0 +1,24 @@
+http:
+  routers:
+    tasktest-http:
+      rule: "Host(`tasktest.dmitriy-borisenko.ru`)"
+      entryPoints: [http]
+      middlewares: [tasktest-force-https]
+      service: tasktest-web
+    tasktest-https:
+      rule: "Host(`tasktest.dmitriy-borisenko.ru`)"
+      entryPoints: [https]
+      service: tasktest-web
+      tls:
+        certResolver: letsencrypt
+  middlewares:
+    tasktest-force-https:
+      redirectScheme:
+        scheme: https
+        permanent: true
+  services:
+    tasktest-web:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: "http://tasktest-gateway:8080"

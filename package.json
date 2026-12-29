@@ -1,0 +1,27 @@
+{
+  "name": "next-step",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "docker compose up --build",
+    "build": "npm run build --workspaces",
+    "test": "docker compose exec -T frontend npm test && docker compose exec -T backend npm test",
+    "lint": "eslint frontend/src backend/src",
+    "format": "prettier --write frontend/src backend/src",
+    "setup": "node setup.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "eslint": "^9.39.1",
+    "prettier": "^3.6.2",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.46.0"
+  }
+}

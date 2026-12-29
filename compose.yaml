@@ -1,0 +1,68 @@
+name: tezis-local
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: tezis
+      POSTGRES_USER: tezis
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?Run npm run setup}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tezis -d tezis"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mail:
+    image: axllent/mailpit:v1.27
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  backend:
+    build: .
+    image: tezis-local-app:dev
+    working_dir: /app/backend
+    command: npm run dev
+    env_file: .env
+    environment:
+      PWD: /app/backend
+    ports:
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - avatars:/app/backend/files
+      - ./backend/src:/app/backend/src:ro
+      - ./backend/test:/app/backend/test:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      mail:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  frontend:
+    image: tezis-local-app:dev
+    pull_policy: never
+    working_dir: /app/frontend
+    command: npm run dev
+    volumes:
+      - ./frontend/src:/app/frontend/src:ro
+      - ./frontend/index.html:/app/frontend/index.html:ro
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      backend:
+        condition: service_healthy
+volumes:
+  pgdata:
+  avatars:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${TEZIS_SUBNET:-10.250.34.32/28}

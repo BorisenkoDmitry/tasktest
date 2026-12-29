@@ -1,0 +1,113 @@
+name: tasktest
+x-backend: &backend
+  image: tasktest-api:${RELEASE_TAG:-local}
+  build:
+    context: .
+    dockerfile: deploy/Dockerfile
+    target: backend
+  env_file:
+    - ${TASKTEST_RUNTIME_FILE:-.env.production}
+  environment:
+    NODE_ENV: production
+    PWD: /app/backend
+  security_opt: [no-new-privileges:true]
+  networks: [private, outbound]
+  init: true
+  logging: &logs
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tasktest
+      POSTGRES_USER: tasktest
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?Run the production bootstrap}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tasktest -d tasktest"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+    logging: *logs
+
+  mail:
+    image: axllent/mailpit:v1.27
+    profiles: [private-mail]
+    restart: unless-stopped
+    networks: [private]
+    environment:
+      MP_MAX_MESSAGES: "100"
+      MP_MAX_AGE: 24h
+    ports:
+      - "127.0.0.1:18575:8025"
+    logging: *logs
+
+  migrate:
+    <<: *backend
+    networks: [private]
+    command: ["npm","run","migrate"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backend:
+    <<: *backend
+    restart: unless-stopped
+    volumes:
+      - uploads:/app/backend/files
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3001/').then(r=>process.exit(r.ok?0:1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  web:
+    image: tasktest-web:${RELEASE_TAG:-local}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: web
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    security_opt: [no-new-privileges:true]
+    networks:
+      private:
+      proxy:
+        aliases: [tasktest-gateway]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD","wget","-q","--spider","http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+    logging: *logs
+
+volumes:
+  pgdata:
+  uploads:
+
+networks:
+  private:
+    internal: true
+  outbound:
+  proxy:
+    external: true
+    name: ${TRAEFIK_NETWORK:-coolify}

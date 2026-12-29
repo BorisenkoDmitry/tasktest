@@ -1,0 +1,17 @@
+services:
+  backend:
+    image: tasktest-qa:check
+    environment:
+      MAX_POLLING: "false"
+      AITUNNEL_API_KEY: ""
+    ports: !override []
+  frontend:
+    image: tasktest-qa:check
+    ports: !override []
+  mail:
+    ports: !override []
+networks:
+  default:
+    ipam:
+      config: !override
+        - subnet: "10.250.35.48/28"
