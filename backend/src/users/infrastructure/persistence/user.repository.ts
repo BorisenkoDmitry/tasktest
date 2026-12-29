@@ -36,5 +36,7 @@ export abstract class UserRepository {
     payload: DeepPartial<User>,
   ): Promise<User | null>;
 
+  abstract activatePending(user: User): Promise<boolean>;
+
   abstract remove(id: User['id']): Promise<void>;
 }

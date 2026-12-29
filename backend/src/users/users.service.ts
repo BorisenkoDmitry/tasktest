@@ -144,6 +144,10 @@ export class UsersService {
     });
   }
 
+  activatePending(user: User): Promise<boolean> {
+    return this.usersRepository.activatePending(user);
+  }
+
   findById(id: User['id']): Promise<NullableType<User>> {
     return this.usersRepository.findById(id);
   }

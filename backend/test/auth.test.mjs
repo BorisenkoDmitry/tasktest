@@ -5,6 +5,7 @@ import pg from 'pg'
 
 const base = 'http://127.0.0.1:3001/api/v1'
 const mail = 'http://mail:8025/api/v1'
+const pending = process.env.AUTH_REQUIRE_EMAIL_CONFIRMATION === 'true'
 const email = randomUUID() + '@example.com'
 const password = randomUUID()
 const account = { email, password, firstName: 'Анна', lastName: 'Крылова' }
@@ -34,10 +35,10 @@ async function request(path, status, body, token, method = 'POST', cookie) {
   return { ...data, cookie: res.headers.get('set-cookie')?.split(';')[0] }
 }
 
-async function mailbox(path) {
+async function mailbox(path, recipient = email) {
   for (let n = 0; n < 12; n++) {
     const { messages } = await (await fetch(mail + '/messages')).json()
-    for (const entry of messages.filter((m) => m.To.some((to) => to.Address === email))) {
+    for (const entry of messages.filter((m) => m.To.some((to) => to.Address === recipient))) {
       const msg = await (await fetch(mail + '/message/' + entry.ID)).json()
       const link = msg.Text.split(/\s/).find((word) => word.includes(path + '?'))
       if (link) return new URL(link).searchParams.get('hash')
@@ -50,6 +51,7 @@ async function mailbox(path) {
 test('Регистрация, почта, профиль, обновление сессии, смена и восстановление пароля, блокировка', async (t) => {
   await sql.connect()
   const photos = []
+  const alternate = randomUUID() + '@example.invalid'
   t.after(async () => {
     await sql.query(
       'DELETE FROM "session" WHERE "userId" IN (SELECT id FROM "user" WHERE email=$1)',
@@ -63,7 +65,7 @@ test('Регистрация, почта, профиль, обновление �
       )
     }
     const { messages } = await (await fetch(mail + '/messages')).json()
-    for (const msg of messages.filter((m) => m.To.some((to) => to.Address === email)))
+    for (const msg of messages.filter((m) => m.To.some((to) => [email, alternate].includes(to.Address))))
       await fetch(mail + '/messages', {
         method: 'DELETE',
         body: JSON.stringify({ IDs: [msg.ID] }),
@@ -73,12 +75,37 @@ test('Регистрация, почта, профиль, обновление �
   })
   const login = (pass, code = 200) => request('/auth/email/login', code, { email, password: pass })
   await request('/auth/email/register', 422, {})
-  await request('/auth/email/register', 204, { ...account, role: { id: 1 } })
-  await request('/auth/email/register', 422, account)
-  await login(password, 422)
-  const hash = await mailbox('/confirm-email')
-  assert.ok(hash)
-  await request('/auth/email/confirm', 204, { hash })
+  await request('/auth/email/register', 422, { ...account, password: 'short' })
+  await request('/auth/email/register', 422, { ...account, email: 'invalid' })
+  const created = await request('/auth/email/register', pending ? 204 : 200, {
+    ...account,
+    role: { id: 1 },
+    status: { id: 1 },
+  })
+  await request('/auth/email/register', 422, { ...account, email: email.toUpperCase() })
+  if (pending) {
+    assert.ok(!created.cookie && !created.token)
+    await login(password, 422)
+    const hash = await mailbox('/confirm-email')
+    assert.ok(hash)
+    await request('/auth/email/confirm', 204, { hash })
+  } else {
+    assert.ok(created.cookie && created.token && !created.refreshToken)
+    assert.equal(created.user.role.id, 2)
+    assert.equal(created.user.status.id, 1)
+    assert.ok(!created.user.password)
+    const { messages } = await (await fetch(mail + '/messages')).json()
+    assert.ok(!messages.some(m => m.To.some(to => to.Address === email)))
+    const refreshed = await request('/auth/refresh', 200, undefined, null, 'POST', created.cookie)
+    const profile = await request('/auth/me', 200, undefined, refreshed.token, 'GET')
+    assert.equal(profile.id, created.user.id)
+    await request('/auth/logout', 204, undefined, refreshed.token)
+    await request('/auth/me', 401, undefined, refreshed.token, 'GET')
+    await sql.query('UPDATE "user" SET "statusId"=2 WHERE email=$1', [email])
+    await login('incorrect', 422)
+    const status = await sql.query('SELECT "statusId" FROM "user" WHERE email=$1', [email])
+    assert.equal(status.rows[0].statusId, 2)
+  }
   await login('incorrect', 422)
   const a = await login(password)
   assert.ok(a.cookie && a.token && !a.refreshToken)
@@ -120,6 +147,11 @@ test('Регистрация, почта, профиль, обновление �
   await patch({ oldPassword: password, password: next })
   await login(password, 422)
   const b = await login(next)
+  await request('/auth/me', 200, { email: alternate }, b.token, 'PATCH')
+  assert.equal((await me(b.token)).email, email)
+  assert.ok(await mailbox('/confirm-new-email', alternate))
+  await request('/auth/email/confirm/new', 422, { hash: 'invalid' })
+  assert.equal((await me(b.token)).email, email)
   await request('/auth/logout', 204, undefined, b.token)
   await me(b.token, 401)
   await request('/auth/forgot/password', 204, { email })
@@ -139,4 +171,7 @@ test('Регистрация, почта, профиль, обновление �
   await sql.query('UPDATE "user" SET "statusId"=3 WHERE email=$1', [email])
   await me(c.token, 401)
   await login(password, 422)
+  await request('/auth/email/register', 422, account)
+  const blocked = await sql.query('SELECT "statusId" FROM "user" WHERE email=$1', [email])
+  assert.equal(blocked.rows[0].statusId, 3)
 })

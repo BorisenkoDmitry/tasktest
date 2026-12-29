@@ -2,6 +2,7 @@ services:
   backend:
     image: tasktest-qa:check
     environment:
+      AUTH_REQUIRE_EMAIL_CONFIRMATION: ${AUTH_REQUIRE_EMAIL_CONFIRMATION:-false}
       MAX_POLLING: "false"
       AITUNNEL_API_KEY: ""
     ports: !override []

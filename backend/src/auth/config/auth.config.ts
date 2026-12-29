@@ -1,7 +1,7 @@
 import { registerAs } from '@nestjs/config';
 
 import { Logger } from '@nestjs/common';
-import { IsBooleanString, IsOptional, IsString } from 'class-validator';
+import { IsBooleanString, IsIn, IsOptional, IsString } from 'class-validator';
 import validateConfig from '../../utils/validate-config';
 import { AuthConfig } from './auth-config.type';
 import ms from 'ms';
@@ -56,6 +56,10 @@ class EnvironmentVariablesValidator {
   @IsString()
   AUTH_CONFIRM_EMAIL_TOKEN_EXPIRES_IN: string;
 
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  AUTH_REQUIRE_EMAIL_CONFIRMATION?: string;
+
   @IsBooleanString()
   @IsOptional()
   AUTH_UNIFORM_ERRORS: string;
@@ -75,6 +79,7 @@ export default registerAs<AuthConfig>('auth', () => {
     confirmEmailSecret: process.env.AUTH_CONFIRM_EMAIL_SECRET,
     confirmEmailExpires: process.env
       .AUTH_CONFIRM_EMAIL_TOKEN_EXPIRES_IN as ms.StringValue,
+    requireEmailConfirmation: process.env.AUTH_REQUIRE_EMAIL_CONFIRMATION === 'true',
     uniformErrors: process.env.AUTH_UNIFORM_ERRORS === 'true',
   };
 });

@@ -68,8 +68,21 @@ export class AuthService {
       })
     }
 
-    if (user.status?.id === StatusEnum.inactive)
-      throw new UnprocessableEntityException({ errors: { email: 'emailNotVerified' } })
+    if (user.status?.id === StatusEnum.inactive) {
+      if (this.requiresConfirmation || user.role?.id !== RoleEnum.user) {
+        throw new UnprocessableEntityException({ errors: { email: 'emailNotVerified' } })
+      }
+      if (!(await this.usersService.activatePending(user))) throw new UnauthorizedException()
+      user.status = { id: StatusEnum.active }
+    }
+    return this.startSession(user)
+  }
+
+  private get requiresConfirmation(): boolean {
+    return this.configService.getOrThrow('auth.requireEmailConfirmation', { infer: true })
+  }
+
+  private async startSession(user: User): Promise<LoginResponseDto> {
     if (user.status?.id !== StatusEnum.active)
       throw new UnprocessableEntityException({ errors: { email: 'blocked' } })
     const hash = crypto.createHash('sha256').update(randomStringGenerator()).digest('hex')
@@ -192,7 +205,8 @@ export class AuthService {
     }
   }
 
-  async register(dto: AuthRegisterLoginDto): Promise<void> {
+  async register(dto: AuthRegisterLoginDto): Promise<LoginResponseDto | void> {
+    const pending = this.requiresConfirmation
     const user = await this.usersService.create({
       ...dto,
       email: dto.email,
@@ -200,9 +214,11 @@ export class AuthService {
         id: RoleEnum.user,
       },
       status: {
-        id: StatusEnum.inactive,
+        id: pending ? StatusEnum.inactive : StatusEnum.active,
       },
     })
+
+    if (!pending) return this.startSession(user)
 
     const hash = await this.jwtService.signAsync(
       {

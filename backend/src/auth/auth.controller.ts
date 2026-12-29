@@ -14,7 +14,7 @@ import {
   SerializeOptions,
 } from '@nestjs/common'
 import { AuthService } from './auth.service'
-import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger'
+import { ApiBearerAuth, ApiNoContentResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger'
 import { AuthEmailLoginDto } from './dto/auth-email-login.dto'
 import { AuthForgotPasswordDto } from './dto/auth-forgot-password.dto'
 import { AuthConfirmEmailDto } from './dto/auth-confirm-email.dto'
@@ -65,10 +65,18 @@ export class AuthController {
     return this.setSession(res, await this.service.validateLogin(loginDto))
   }
 
+  @SerializeOptions({ groups: ['me'] })
   @Post('email/register')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  async register(@Body() createUserDto: AuthRegisterLoginDto): Promise<void> {
-    return this.service.register(createUserDto)
+  @ApiOkResponse({ type: LoginResponseDto })
+  @ApiNoContentResponse({ description: 'Подтверждение регистрации отправлено по почте' })
+  @HttpCode(HttpStatus.OK)
+  async register(
+    @Body() dto: AuthRegisterLoginDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const session = await this.service.register(dto)
+    if (session) return this.setSession(res, session)
+    res.status(HttpStatus.NO_CONTENT)
   }
 
   @Post('email/confirm')

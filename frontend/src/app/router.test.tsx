@@ -77,6 +77,50 @@ describe('Старт приложения', () => {
     await screen.findAllByRole('alert')
     expect(network).toHaveBeenCalledTimes(1)
   })
+  async function registerWith(reply: Response) {
+    guest()
+    network.mockResolvedValueOnce(reply)
+    open('/auth/register')
+    const values = {
+      Имя: 'Анна',
+      Фамилия: 'Юдина',
+      'Электронная почта': 'user@example.org',
+      Пароль: 'password-test',
+    }
+    await screen.findByLabelText('Имя')
+    for (const [label, value] of Object.entries(values))
+      fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    fireEvent.click(screen.getByRole('button', { name: 'Зарегистрироваться' }))
+    await waitFor(() => expect(network.mock.calls[1]?.[0]).toBe('/api/v1/auth/email/register'))
+  }
+  it('Сразу открывает рабочее пространство с сессией регистрации', async () => {
+    await registerWith(response({
+      token: 'test',
+      user: {
+        id: 8, email: 'user@example.org', firstName: 'Анна', lastName: 'Юдина',
+        role: { id: 2 }, status: { id: 1 },
+      },
+    }))
+    await screen.findByText('user@example.org')
+    expect(screen.queryByText('Проверьте почту')).toBeNull()
+    expect(network.mock.calls.some(([url]) => url.endsWith('/email/login'))).toBe(false)
+    network.mockResolvedValueOnce(response({ bot: null, mini: false }))
+    fireEvent.click(screen.getByRole('link', { name: 'Интеграции' }))
+    await screen.findByLabelText('Токен бота')
+    expect(network.mock.calls.some(([, options]) =>
+      options?.headers?.get('Authorization') === 'Bearer test')).toBe(true)
+  })
+  it('Показывает письмо только при ответе 204 без сессии', async () => {
+    await registerWith(new Response(null, { status: 204 }))
+    await screen.findByText('Проверьте почту')
+    expect(network).toHaveBeenCalledTimes(2)
+  })
+  it('Объясняет повторную регистрацию и оставляет введённую почту', async () => {
+    await registerWith(response({ errors: { email: 'emailAlreadyExists' } }, 422))
+    await screen.findByText(/Этот адрес уже зарегистрирован/)
+    expect((screen.getByLabelText('Электронная почта') as HTMLInputElement).value).toBe('user@example.org')
+    expect(screen.queryByText('Проверьте почту')).toBeNull()
+  })
   it('Показывает ошибку входа и сохраняет почту', async () => {
     guest()
     network.mockResolvedValueOnce(response({ errors: { email: 'incorrectEmailOrPassword' } }, 422))

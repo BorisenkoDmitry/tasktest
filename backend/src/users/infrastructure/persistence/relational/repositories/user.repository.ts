@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 
-import { FindOptionsWhere, Repository, In } from 'typeorm';
+import { FindOptionsWhere, Repository, In, IsNull } from 'typeorm';
 import { UserEntity } from '../entities/user.entity';
 import { NullableType } from '../../../../../utils/types/nullable.type';
 import { FilterUserDto, SortUserDto } from '../../../../dto/query-user.dto';
@@ -9,6 +9,10 @@ import { User } from '../../../../domain/user';
 import { UserRepository } from '../../user.repository';
 import { UserMapper } from '../mappers/user.mapper';
 import { IPaginationOptions } from '../../../../../utils/types/pagination-options';
+
+import { StatusEnum } from '../../../../../statuses/statuses.enum';
+import { RoleEnum } from '../../../../../roles/roles.enum';
+import { AuthProvidersEnum } from '../../../../../auth/auth-providers.enum';
 
 @Injectable()
 export class UsersRelationalRepository implements UserRepository {
@@ -118,6 +122,25 @@ export class UsersRelationalRepository implements UserRepository {
     );
 
     return UserMapper.toDomain(updatedEntity);
+  }
+
+  async activatePending(user: User): Promise<boolean> {
+    if (!user.password || !user.email) return false;
+
+    // A concurrent block, password reset or change of address must win over login.
+    const result = await this.usersRepository.update(
+      {
+        id: Number(user.id),
+        email: user.email,
+        password: user.password,
+        provider: AuthProvidersEnum.email,
+        role: { id: RoleEnum.user },
+        status: { id: StatusEnum.inactive },
+        deletedAt: IsNull(),
+      },
+      { status: { id: StatusEnum.active } },
+    );
+    return result.affected === 1;
   }
 
   async remove(id: User['id']): Promise<void> {
