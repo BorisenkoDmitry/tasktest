@@ -32,7 +32,7 @@ EXPOSE 3001
 CMD ["node","dist/main.js"]
 
 FROM nginx:1.28-alpine AS web
-COPY deploy/nginx.conf /etc/nginx/nginx.conf
+COPY --chmod=0644 deploy/nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /app/frontend/dist /usr/share/nginx/html
 USER nginx
 EXPOSE 8080
