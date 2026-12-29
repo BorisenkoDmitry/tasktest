@@ -45,8 +45,6 @@ services:
     environment:
       MP_MAX_MESSAGES: "100"
       MP_MAX_AGE: 24h
-    ports:
-      - "127.0.0.1:18575:8025"
     logging: *logs
 
   migrate:
